@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Planta de Agua: Captación, Tratamiento, QA/QC y Distribución</title>
+  <style>
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      background-color: #f0f4f8;
+      margin: 0;
+      padding: 15px;
+    }
+    h1 { color: #2c3e50; margin-bottom: 10px; font-size: 20px; }
+    .container {
+      display: flex;
+      gap: 15px;
+      background: white;
+      padding: 15px;
+      border-radius: 10px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    }
+    canvas { border: 1px solid #b2bec3; border-radius: 6px; background: #fafafa; }
+    .panel { width: 320px; display: flex; flex-direction: column; gap: 8px; }
+    .controls { display: flex; gap: 8px; }
+    button {
+      flex: 1; padding: 8px; border: none; border-radius: 5px;
+      font-weight: bold; cursor: pointer; color: white;
+    }
+    .btn-start { background-color: #27ae60; }
+    .btn-pause { background-color: #f39c12; }
+    .btn-reset { background-color: #e74c3c; }
+    .slider-group { display: flex; flex-direction: column; gap: 2px; font-size: 11px; }
+    .input-row { display: flex; align-items: center; gap: 8px; }
+    .input-row input[type="number"] { width: 50px; padding: 3px; border: 1px solid #ccc; border-radius: 3px; }
+    .input-row input[type="range"] { flex: 1; }
+    .stats {
+      background: #f8f9fa; padding: 8px; border-radius: 5px;
+      border-left: 4px solid #319795; font-size: 11px;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Planta Industrial: Captación de Río, Tratamiento, QA/QC y Reparto</h1>
+  
+  <div class="container">
+    <canvas id="simCanvas" width="1350" height="520"></canvas>
+
+    <div class="panel">
+      <div class="controls">
+        <button class="btn-start" onclick="iniciar()">Iniciar</button>
+        <button class="btn-pause" onclick="pausar()">Pausar</button>
+        <button class="btn-reset" onclick="reiniciar()">Reiniciar</button>
+      </div>
+
+      <div class="slider-group">
+        <label><b>Bomba Captación Río Q_in (m³/s):</b></label>
+        <div class="input-row">
+          <input type="number" id="numQ" min="0" max="0.3" step="0.01" value="0.10" onchange="sincronizarQ(this.value)">
+          <input type="range" id="qIn" min="0" max="0.3" step="0.01" value="0.10" oninput="sincronizarQ(this.value)">
+        </div>
+      </div>
+
+      <div class="slider-group">
+        <label><b>Dosificación Coagulante T1 (L/h):</b></label>
+        <div class="input-row">
+          <input type="number" id="numDosCoag" min="0" max="10" value="5" onchange="sincronizarDosCoag(this.value)">
+          <input type="range" id="dosCoag" min="0" max="10" value="5" oninput="sincronizarDosCoag(this.value)">
+        </div>
+      </div>
+
+      <div class="slider-group">
+        <label><b>Dosificación Cloro T2 (L/h):</b></label>
+        <div class="input-row">
+          <input type="number" id="numDosCloro" min="0" max="10" value="5" onchange="sincronizarDosCloro(this.value)">
+          <input type="range" id="dosCloro" min="0" max="10" value="5" oninput="sincronizarDosCloro(this.value)">
+        </div>
+      </div>
+
+      <div class="slider-group">
+        <label><b>Válvula Llenado Tanquero 1 (%):</b></label>
+        <div class="input-row">
+          <input type="number" id="numVT1" min="0" max="100" value="50" onchange="sincronizarVT1(this.value)">
+          <input type="range" id="vT1" min="0" max="100" value="50" oninput="sincronizarVT1(this.value)">
+        </div>
+      </div>
+
+      <div class="slider-group">
+        <label><b>Válvula Llenado Tanquero 2 (%):</b></label>
+        <div class="input-row">
+          <input type="number" id="numVT2" min="0" max="100" value="50" onchange="sincronizarVT2(this.value)">
+          <input type="range" id="vT2" min="0" max="100" value="50" oninput="sincronizarVT2(this.value)">
+        </div>
+      </div>
+
+      <div class="stats">
+        <p><b>ESTADO MUESTREO:</b> <br><span id="estadoLabTxt">Iniciando...</span></p>
+        <p><b>ANÁLISIS DE LABORATORIO QA/QC:</b><br>
+          • Turbidez: <span id="turbTxt">1.2</span> NTU | Cl₂ libre: <span id="cloroTxt">1.5</span> mg/L<br>
+          • pH: <span id="phTxt">7.2</span> | Conductividad: <span id="condTxt">420</span> µS/cm<br>
+          • Microbiología: <span id="microTxt">0 UFC/100mL (Ausente)</span>
+        </p>
+        <p><b>LOGÍSTICA DE DISTRIBUCIÓN:</b><br>
+          <span id="estadoTanquero1Txt">T1: Esperando</span><br>
+          <span id="estadoTanquero2Txt">T2: Esperando</span>
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("simCanvas");
+    const ctx = canvas.getContext("2d");
+
+    let h1 = 0.3, h2 = 0.2, hA = 0.1, hB = 0.1, hT1 = 0.0, hT2 = 0.0; 
+    const hMax = 2.0, hTMax = 2.0;       
+    const A1 = 1.0, A2 = 1.0, AA = 1.5, AB = 1.5, AT = 1.5; 
+    
+    let Q_in = 0.10;
+    let valv1 = 0.50, valv2 = 0.50, valvA = 0.50, valvB = 0.50, valvT1 = 0.50, valvT2 = 0.50;
+    let dosCoag = 5, dosCloro = 5;
+    let ejecutando = false;
+
+    let offsetFlujo = 0;
+    let anguloBomba = 0;
+    let offsetRio = 0;
+
+    let op3X = 860;
+    let estadoMuestra = "CAMINANDO_A_TOMA"; 
+    let volMuestra = 0;
+    let timerMuestreo = 0;
+    let colorReaccion = "#3182ce";
+
+    const POS_LAB_MESA = 860;
+    const POS_TOMA_MUESTRA = 470;
+
+    const POS_BASE_T1 = 620;
+    const POS_BASE_T2 = 730;
+    const POS_CIUDAD = 1250;
+
+    let xTanquero1 = POS_BASE_T1;
+    let estadoTanquero1 = "LLENANDO";
+
+    let xTanquero2 = POS_BASE_T2;
+    let estadoTanquero2 = "ESPERANDO_LLENADO";
+
+    function sincronizarQ(val) { Q_in = Math.max(0, Math.min(0.3, parseFloat(val) || 0)); document.getElementById("numQ").value = Q_in.toFixed(2); document.getElementById("qIn").value = Q_in; }
+    function sincronizarDosCoag(val) { dosCoag = parseFloat(val) || 0; document.getElementById("numDosCoag").value = dosCoag; document.getElementById("dosCoag").value = dosCoag; }
+    function sincronizarDosCloro(val) { dosCloro = parseFloat(val) || 0; document.getElementById("numDosCloro").value = dosCloro; document.getElementById("dosCloro").value = dosCloro; }
+    function sincronizarVT1(val) { valvT1 = Math.max(0, Math.min(100, parseFloat(val) || 0)) / 100; document.getElementById("numVT1").value = val; document.getElementById("vT1").value = val; }
+    function sincronizarVT2(val) { valvT2 = Math.max(0, Math.min(100, parseFloat(val) || 0)) / 100; document.getElementById("numVT2").value = val; document.getElementById("vT2").value = val; }
+
+    function iniciar() { ejecutando = true; }
+    function pausar() { ejecutando = false; }
+    function reiniciar() {
+      h1 = 0.0; h2 = 0.0; hA = 0.0; hB = 0.0; hT1 = 0.0; hT2 = 0.0;
+      volMuestra = 0; estadoMuestra = "CAMINANDO_A_TOMA"; op3X = POS_LAB_MESA;
+      xTanquero1 = POS_BASE_T1; estadoTanquero1 = "LLENANDO";
+      xTanquero2 = POS_BASE_T2; estadoTanquero2 = "ESPERANDO_LLENADO";
+      ejecutando = false;
+      dibujar();
+    }
+
+    function dibujarRio() {
+      ctx.fillStyle = "#2b6cb0"; ctx.fillRect(40, 380, 110, 140);
+      ctx.fillStyle = "#4299e1"; ctx.beginPath();
+      for (let i = 40; i < 150; i += 20) {
+        let yWave = Math.sin((i + offsetRio) * 0.1) * 4;
+        ctx.arc(i + 10, 390 + yWave, 10, 0, Math.PI);
+      }
+      ctx.fill();
+
+      ctx.fillStyle = "#ffffff"; ctx.font = "bold 11px Arial";
+      ctx.fillText("RÍO / CAUDAL", 55, 430);
+      ctx.fillText("(Fuente Cruda)", 52, 445);
+    }
+
+    function dibujarCiudad(x, y) {
+      ctx.save(); ctx.translate(x, y);
+      ctx.fillStyle = "#cbd5e0"; ctx.fillRect(0, -90, 35, 90); ctx.strokeRect(0, -90, 35, 90);
+      ctx.fillStyle = "#e2e8f0"; ctx.fillRect(40, -60, 30, 60); ctx.strokeRect(40, -60, 30, 60);
+      ctx.fillStyle = "#cbd5e0"; ctx.fillRect(75, -110, 40, 110); ctx.strokeRect(75, -110, 40, 110);
+
+      ctx.fillStyle = "#ecc94b";
+      for (let j = -80; j < -10; j += 15) { ctx.fillRect(8, j, 6, 8); ctx.fillRect(20, j, 6, 8); }
+      for (let j = -100; j < -10; j += 15) { ctx.fillRect(83, j, 8, 8); ctx.fillRect(99, j, 8, 8); }
+
+      ctx.fillStyle = "#2d3748"; ctx.font = "bold 11px Arial";
+      ctx.fillText("CIUDAD / PUEBLO", 0, -120);
+      ctx.restore();
+    }
+
+    function dibujarTuberia(puntos, ancho, caudal) {
+      if (puntos.length < 2) return;
+      ctx.lineWidth = ancho + 4; ctx.strokeStyle = "#4a5568";
+      ctx.lineCap = "square"; ctx.lineJoin = "miter";
+      ctx.beginPath(); ctx.moveTo(puntos[0].x, puntos[0].y);
+      for (let i = 1; i < puntos.length; i++) ctx.lineTo(puntos[i].x, puntos[i].y);
+      ctx.stroke();
+
+      ctx.lineWidth = ancho;
+      ctx.strokeStyle = caudal > 0.001 ? "#3182ce" : "#cbd5e0";
+      ctx.beginPath(); ctx.moveTo(puntos[0].x, puntos[0].y);
+      for (let i = 1; i < puntos.length; i++) ctx.lineTo(puntos[i].x, puntos[i].y);
+      ctx.stroke();
+
+      if (caudal > 0.001) {
+        ctx.lineWidth = ancho * 0.4; ctx.strokeStyle = "#90cdf4";
+        ctx.setLineDash([8, 6]); ctx.lineDashOffset = -offsetFlujo;
+        ctx.beginPath(); ctx.moveTo(puntos[0].x, puntos[0].y);
+        for (let i = 1; i < puntos.length; i++) ctx.lineTo(puntos[i].x, puntos[i].y);
+        ctx.stroke(); ctx.setLineDash([]);
+      }
+    }
+
+    function dibujarBomba(x, y) {
+      ctx.save(); ctx.translate(x, y);
+      ctx.fillStyle = "#2d3748"; ctx.fillRect(-14, -14, 28, 28);
+      ctx.fillStyle = "#e53e3e"; ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath();
+      for (let i = 0; i < 4; i++) {
+        let a = anguloBomba + (i * Math.PI / 2);
+        ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * 7, Math.sin(a) * 7);
+      }
+      ctx.stroke(); ctx.restore();
+    }
+
+    function dibujarDosificador(x, y, etiqueta, caudal, colorReactivo) {
+      ctx.save(); ctx.translate(x, y);
+      ctx.fillStyle = colorReactivo; ctx.fillRect(-12, -20, 24, 20);
+      ctx.strokeStyle = "#2d3748"; ctx.lineWidth = 1.5; ctx.strokeRect(-12, -20, 24, 20);
+      ctx.fillStyle = "#2d3748"; ctx.font = "bold 9px Arial"; ctx.fillText(etiqueta, -24, -25);
+      if (caudal > 0 && ejecutando) { ctx.fillStyle = colorReactivo; ctx.fillRect(-1, 0, 2, 20); }
+      ctx.restore();
+    }
+
+    function dibujarAgitadorPlanta(x, y, alturaAgua) {
+      if (alturaAgua <= 5) return;
+      ctx.save(); ctx.translate(x, y);
+      ctx.strokeStyle = "#718096"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, alturaAgua - 8); ctx.stroke();
+      ctx.translate(0, alturaAgua - 8); ctx.fillStyle = "#2d3748";
+      const anchoAspa = Math.sin(anguloBomba) * 15;
+      ctx.fillRect(-anchoAspa / 2, -2, anchoAspa, 4);
+      ctx.restore();
+    }
+
+    function dibujarValvula(x, y) {
+      ctx.save(); ctx.translate(x, y);
+      ctx.fillStyle = "#dd6b20"; ctx.beginPath();
+      ctx.moveTo(-7, -5); ctx.lineTo(7, 5); ctx.lineTo(7, -5); ctx.lineTo(-7, 5); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "#2d3748"; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(0, -8, 4, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+
+    function dibujarAnalistaMovil(x, y, volML) {
+      ctx.save(); ctx.translate(x, y);
+      ctx.fillStyle = "#319795"; ctx.beginPath(); ctx.arc(0, -38, 6, Math.PI, 0); ctx.fill();
+      ctx.fillStyle = "#319795"; ctx.beginPath(); ctx.arc(0, -33, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(-5, -29, 10, 15); ctx.strokeStyle = "#cbd5e0"; ctx.strokeRect(-5, -29, 10, 15);
+      ctx.fillStyle = "#2b6cb0"; ctx.fillRect(-5, -14, 4, 14); ctx.fillRect(1, -14, 4, 14);
+
+      const pxLlena = (volML / 500) * 10;
+      ctx.fillStyle = "rgba(255, 255, 255, 0.8)"; ctx.fillRect(6, -24, 8, 12);
+      ctx.strokeStyle = "#4a5568"; ctx.lineWidth = 1; ctx.strokeRect(6, -24, 8, 12);
+
+      if (pxLlena > 0) {
+        ctx.fillStyle = colorReaccion;
+        ctx.fillRect(7, -12 - pxLlena, 6, pxLlena);
+      }
+      ctx.fillStyle = "#2d3748"; ctx.font = "bold 9px Arial";
+      ctx.fillText("Muestreador", -25, -46);
+      ctx.restore();
+    }
+
+    function dibujarLaboratorioInteractivo(x, y) {
+      ctx.save(); ctx.translate(x, y);
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(0, -135, 250, 135);
+      ctx.strokeStyle = "#a0aec0"; ctx.lineWidth = 2; ctx.strokeRect(0, -135, 250, 135);
+      ctx.fillStyle = "#2b6cb0"; ctx.fillRect(5, -128, 240, 20);
+      ctx.fillStyle = "#ffffff"; ctx.font = "bold 10px Arial"; 
+      ctx.fillText("LABORATORIO CONTROL DE CALIDAD (QA/QC)", 8, -114);
+
+      ctx.fillStyle = "#edf2f7"; ctx.fillRect(8, -45, 234, 45); 
+      ctx.strokeStyle = "#cbd5e0"; ctx.strokeRect(8, -45, 234, 45);
+
+      ctx.fillStyle = "#e53e3e"; ctx.beginPath(); ctx.arc(35, -78, 6, Math.PI, 0); ctx.fill();
+      ctx.fillStyle = "#319795"; ctx.beginPath(); ctx.arc(35, -73, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(30, -69, 10, 24); ctx.strokeStyle = "#a0aec0"; ctx.strokeRect(30, -69, 10, 24);
+      ctx.fillStyle = "#2d3748"; ctx.font = "bold 8px Arial"; ctx.fillText("Analista QA", 12, -86);
+
+      ctx.fillStyle = "#2d3748"; ctx.fillRect(55, -85, 45, 6);
+      for (let i = 0; i < 3; i++) {
+        let jx = 58 + (i * 13);
+        ctx.strokeStyle = "#4a5568"; ctx.strokeRect(jx, -70, 10, 25);
+        ctx.fillStyle = "#63b3ed"; ctx.fillRect(jx + 1, -58, 8, 12);
+      }
+
+      ctx.fillStyle = "#4a5568"; ctx.fillRect(115, -85, 4, 40); ctx.fillStyle = "#108, -85, 12, 4";
+      ctx.fillStyle = "#4a5568"; ctx.fillRect(108, -85, 12, 4);
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(112, -81, 6, 28); ctx.strokeStyle = "#2d3748"; ctx.strokeRect(112, -81, 6, 28);
+      ctx.fillStyle = colorReaccion; ctx.beginPath(); ctx.moveTo(115, -50); ctx.lineTo(124, -40); ctx.lineTo(106, -40); ctx.closePath(); ctx.fill(); ctx.stroke();
+
+      ctx.fillStyle = "#1a202c"; ctx.fillRect(135, -95, 105, 48);
+      ctx.fillStyle = "#48bb78"; ctx.fillRect(138, -92, 99, 42); 
+      ctx.fillStyle = "#000000"; ctx.font = "bold 8px monospace"; 
+      ctx.fillText("pH: " + (7.2 + Math.sin(timerMuestreo*0.05)*0.1).toFixed(2), 142, -82);
+      ctx.fillText("Tur: " + (1.2 + Math.sin(timerMuestreo*0.1)*0.2).toFixed(2) + " NTU", 142, -73);
+      ctx.fillText("Cl2: " + (1.5 + Math.cos(timerMuestreo*0.1)*0.1).toFixed(2) + " mg/L", 142, -64);
+      ctx.fillText("CE: 420 uS  Bio: 0 UFC", 142, -55);
+
+      ctx.restore();
+    }
+
+    function dibujarTanquero(x, y, nivel, etiqueta) {
+      ctx.save(); ctx.translate(x, y);
+      ctx.fillStyle = "#c53030"; ctx.fillRect(65, -32, 25, 32);
+      ctx.fillStyle = "#ebf8ff"; ctx.fillRect(72, -28, 14, 12);
+      ctx.fillStyle = "#a0aec0"; ctx.beginPath(); ctx.roundRect(-15, -36, 80, 30, 6); ctx.fill(); ctx.stroke();
+
+      const pixH = (nivel / hTMax) * 24;
+      if (pixH > 0) {
+        ctx.fillStyle = "#3182ce";
+        ctx.fillRect(-10, -10 - pixH, 70, pixH);
+      }
+
+      ctx.fillStyle = "#1a202c";
+      ctx.beginPath(); ctx.arc(-2, 0, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(25, 0, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(75, 0, 6, 0, Math.PI * 2); ctx.fill();
+
+      ctx.fillStyle = "#2d3748"; ctx.font = "bold 9px Arial"; ctx.fillText(etiqueta, -10, -42);
+      ctx.restore();
+    }
+
+    function actualizarLogisticaTanqueros() {
+      const vel = 2.5;
+
+      if (estadoTanquero1 === "LLENANDO") {
+        document.getElementById("estadoTanquero1Txt").innerText = "T1: Llenando (" + (hT1/hTMax*100).toFixed(0) + "%)";
+        if (hT1 >= 1.8) estadoTanquero1 = "EN_RUTA";
+      } else if (estadoTanquero1 === "EN_RUTA") {
+        document.getElementById("estadoTanquero1Txt").innerText = "T1: En ruta a la ciudad...";
+        if (xTanquero1 < POS_CIUDAD - 90) xTanquero1 += vel;
+        else estadoTanquero1 = "DESCARGANDO";
+      } else if (estadoTanquero1 === "DESCARGANDO") {
+        document.getElementById("estadoTanquero1Txt").innerText = "T1: Abasteciendo red urbana...";
+        hT1 -= 0.03;
+        if (hT1 <= 0.05) { hT1 = 0; estadoTanquero1 = "REGRESANDO"; }
+      } else if (estadoTanquero1 === "REGRESANDO") {
+        document.getElementById("estadoTanquero1Txt").innerText = "T1: Retornando a la planta...";
+        if (xTanquero1 > POS_BASE_T1) xTanquero1 -= vel;
+        else { xTanquero1 = POS_BASE_T1; estadoTanquero1 = "LLENANDO"; }
+      }
+
+      if (estadoTanquero2 === "LLENANDO") {
+        document.getElementById("estadoTanquero2Txt").innerText = "T2: Llenando (" + (hT2/hTMax*100).toFixed(0) + "%)";
+        if (hT2 >= 1.8) estadoTanquero2 = "EN_RUTA";
+      } else if (estadoTanquero2 === "EN_RUTA") {
+        document.getElementById("estadoTanquero2Txt").innerText = "T2: En ruta a la ciudad...";
+        if (xTanquero2 < POS_CIUDAD - 90) xTanquero2 += vel;
+        else estadoTanquero2 = "DESCARGANDO";
+      } else if (estadoTanquero2 === "DESCARGANDO") {
+        document.getElementById("estadoTanquero2Txt").innerText = "T2: Abasteciendo red urbana...";
+        hT2 -= 0.03;
+        if (hT2 <= 0.05) { hT2 = 0; estadoTanquero2 = "REGRESANDO"; }
+      } else if (estadoTanquero2 === "REGRESANDO") {
+        document.getElementById("estadoTanquero2Txt").innerText = "T2: Retornando a la planta...";
+        if (xTanquero2 > POS_BASE_T2) xTanquero2 -= vel;
+        else { xTanquero2 = POS_BASE_T2; estadoTanquero2 = "LLENANDO"; }
+      }
+    }
+
+    function actualizarSecuenciaMuestreo() {
+      const vel = 2.0;
+      if (estadoMuestra === "CAMINANDO_A_TOMA") {
+        document.getElementById("estadoLabTxt").innerText = "1. Muestreador tomando alícuota";
+        colorReaccion = "#3182ce";
+        if (op3X > POS_TOMA_MUESTRA) op3X -= vel;
+        else { estadoMuestra = "TOMANDO_MUESTRA"; timerMuestreo = 0; }
+      } 
+      else if (estadoMuestra === "TOMANDO_MUESTRA") {
+        document.getElementById("estadoLabTxt").innerText = "2. Llenando recipiente de muestreo";
+        if (hA > 0.02) { 
+          volMuestra += 5;
+          if (volMuestra >= 500) { volMuestra = 500; estadoMuestra = "RETORNANDO_LAB"; }
+        }
+      } 
+      else if (estadoMuestra === "RETORNANDO_LAB") {
+        document.getElementById("estadoLabTxt").innerText = "3. Llevando muestra a laboratorio";
+        if (op3X < POS_LAB_MESA) op3X += vel;
+        else { estadoMuestra = "ANALIZANDO"; timerMuestreo = 0; }
+      } 
+      else if (estadoMuestra === "ANALIZANDO") {
+        timerMuestreo++;
+        if (timerMuestreo < 50) {
+          document.getElementById("estadoLabTxt").innerText = "4. Análisis Físico-Químico (pH y NTU)";
+          colorReaccion = "#3182ce";
+        } else if (timerMuestreo < 120) {
+          document.getElementById("estadoLabTxt").innerText = "5. Valoración de Cloro Residual (Viraje)";
+          colorReaccion = "#ecc94b";
+        } else {
+          document.getElementById("estadoLabTxt").innerText = "6. Cultivo Microbiológico: Ausencia de E. coli";
+          colorReaccion = "#48bb78";
+        }
+
+        if (timerMuestreo > 170) { volMuestra = 0; estadoMuestra = "CAMINANDO_A_TOMA"; }
+      }
+
+      document.getElementById("turbTxt").innerText = (1.1 + Math.sin(timerMuestreo*0.1)*0.2).toFixed(2);
+      document.getElementById("cloroTxt").innerText = (1.5 + Math.cos(timerMuestreo*0.1)*0.1).toFixed(2);
+      document.getElementById("phTxt").innerText = (7.2 + Math.sin(timerMuestreo*0.05)*0.1).toFixed(2);
+    }
+
+    function simular() {
+      if (ejecutando) {
+        const dt = 0.03;
+
+        const Q1 = valv1 * 0.15 * Math.sqrt(Math.max(0, h1));
+        const Q2 = valv2 * 0.15 * Math.sqrt(Math.max(0, h2));
+
+        const totalDistrib = (valvA + valvB) || 1;
+        const QA_in = Q2 * (valvA / totalDistrib);
+        const QB_in = Q2 * (valvB / totalDistrib);
+
+        const flujoT1 = (estadoTanquero1 === "LLENANDO") ? valvT1 : 0;
+        const flujoT2 = (estadoTanquero2 === "LLENANDO") ? valvT2 : 0;
+
+        const QT1 = flujoT1 * 0.12 * Math.sqrt(Math.max(0, hA));
+        const QT2 = flujoT2 * 0.12 * Math.sqrt(Math.max(0, hB));
+
+        h1 += ((Q_in - Q1) / A1) * dt;
+        h2 += ((Q1 - Q2) / A2) * dt;
+        hA += ((QA_in - QT1) / AA) * dt;
+        hB += ((QB_in - QT2) / AB) * dt;
+
+        if (estadoTanquero1 === "LLENANDO") hT1 += (QT1 / AT) * dt;
+        if (estadoTanquero2 === "LLENANDO") hT2 += (QT2 / AT) * dt;
+
+        h1 = Math.max(0, Math.min(hMax, h1));
+        h2 = Math.max(0, Math.min(hMax, h2));
+        hA = Math.max(0, Math.min(hMax, hA));
+        hB = Math.max(0, Math.min(hMax, hB));
+        hT1 = Math.max(0, Math.min(hTMax, hT1));
+        hT2 = Math.max(0, Math.min(hTMax, hT2));
+
+        offsetFlujo += 1.5;
+        offsetRio += 0.5;
+        if (Q_in > 0.001) anguloBomba += 0.2;
+
+        actualizarSecuenciaMuestreo();
+        actualizarLogisticaTanqueros();
+      }
+
+      dibujar();
+      requestAnimationFrame(simular);
+    }
+
+    function dibujar() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      dibujarRio();
+      dibujarCiudad(POS_CIUDAD, 440);
+
+      // POSICIONAMIENTO DESPLAZADO A LA DERECHA (MARGEN INICIAL 50px+)
+      const t1X = 190, t1Y = 170, t1W = 65, t1H = 150;
+      const t2X = 300, t2Y = 190, t2W = 65, t2H = 130;
+      const taX = 430, taY = 220, taW = 70, taH = 120;
+      const tbX = 530, tbY = 220, tbW = 70, tbH = 120;
+
+      const pixH1 = (h1 / hMax) * t1H;
+      const pixH2 = (h2 / hMax) * t2H;
+      const pixHA = (hA / hMax) * taH;
+      const pixHB = (hB / hMax) * tbH;
+
+      ctx.fillStyle = dosCoag > 0 ? "#2b6cb0" : "#3182ce"; ctx.fillRect(t1X, t1Y + t1H - pixH1, t1W, pixH1);
+      ctx.fillStyle = dosCloro > 0 ? "#319795" : "#3182ce"; ctx.fillRect(t2X, t2Y + t2H - pixH2, t2W, pixH2);
+      ctx.fillStyle = "#38a169"; ctx.fillRect(taX, taY + taH - pixHA, taW, pixHA);
+      ctx.fillRect(tbX, tbY + tbH - pixHB, tbW, pixHB);
+
+      ctx.strokeStyle = "#2d3748"; ctx.lineWidth = 3;
+      ctx.strokeRect(t1X, t1Y, t1W, t1H);
+      ctx.strokeRect(t2X, t2Y, t2W, t2H);
+      ctx.strokeRect(taX, taY, taW, taH);
+      ctx.strokeRect(tbX, tbY, tbW, tbH);
+
+      dibujarAgitadorPlanta(t1X + t1W / 2, t1Y + t1H - pixH1, pixH1);
+      dibujarAgitadorPlanta(t2X + t2W / 2, t2Y + t2H - pixH2, pixH2);
+
+      // DOSIFICADORES UBICADOS CON ESPACIO SUFICIENTE
+      dibujarDosificador(t1X + t1W / 2, t1Y - 30, "Coagulante", dosCoag, "#ecc94b");
+      dibujarDosificador(t2X + t2W / 2, t2Y - 30, "Cloro Cl₂", dosCloro, "#e53e3e");
+
+      // ETIQUETAS DE TANQUES CON MARGEN IZQUIERDO CORREGIDO
+      ctx.fillStyle = "#2d3748"; ctx.font = "bold 10px Arial";
+      ctx.fillText("T1: Coagulación", t1X - 5, t1Y - 60);
+      ctx.fillText("T2: Cloración", t2X - 2, t2Y - 60);
+      ctx.fillText("Reserva A", taX + 10, taY - 12);
+      ctx.fillText("Reserva B", tbX + 10, tbY - 12);
+
+      const Q1 = valv1 * 0.15 * Math.sqrt(Math.max(0, h1));
+      const Q2 = valv2 * 0.15 * Math.sqrt(Math.max(0, h2));
+      const totalDistrib = (valvA + valvB) || 1;
+      const QA_in = Q2 * (valvA / totalDistrib);
+      const QB_in = Q2 * (valvB / totalDistrib);
+
+      const flujoT1 = (estadoTanquero1 === "LLENANDO") ? valvT1 : 0;
+      const flujoT2 = (estadoTanquero2 === "LLENANDO") ? valvT2 : 0;
+      const QT1 = flujoT1 * 0.12 * Math.sqrt(Math.max(0, hA));
+      const QT2 = flujoT2 * 0.12 * Math.sqrt(Math.max(0, hB));
+
+      // TUBERÍAS REDISEÑADAS CON MARGEN IZQUIERDO
+      dibujarTuberia([{x: 95, y: 380}, {x: 95, y: 60}, {x: t1X + 20, y: 60}, {x: t1X + 20, y: t1Y}], 8, Q_in);
+      dibujarTuberia([{x: t1X + t1W, y: t1Y + t1H - 20}, {x: t2X, y: t1Y + t1H - 20}], 8, Q1);
+      dibujarTuberia([{x: t2X + t2W, y: t2Y + t2H - 20}, {x: 390, y: t2Y + t2H - 20}, {x: 390, y: 140}], 8, Q2);
+      
+      // Alimentación superior a tanques de reserva
+      dibujarTuberia([{x: 390, y: 140}, {x: taX + 20, y: 140}, {x: taX + 20, y: taY}], 8, QA_in);
+      dibujarTuberia([{x: 390, y: 140}, {x: tbX + 20, y: 140}, {x: tbX + 20, y: tbY}], 8, QB_in);
+
+      // Carga Tanqueros T1 y T2 desde la parte inferior
+      dibujarTuberia([{x: taX + taW, y: taY + taH - 20}, {x: 610, y: taY + taH - 20}, {x: 610, y: 350}, {x: 655, y: 350}], 8, QT1);
+      dibujarTuberia([{x: tbX + tbW, y: tbY + tbH - 20}, {x: 720, y: tbY + tbH - 20}, {x: 720, y: 350}, {x: 765, y: 350}], 8, QT2);
+
+      // Grifo Muestreo
+      ctx.strokeStyle = "#4a5568"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(taX + taW, taY + taH - 50); ctx.lineTo(taX + taW + 10, taY + taH - 50); ctx.stroke();
+      dibujarValvula(taX + taW + 10, taY + taH - 50);
+
+      if (estadoMuestra === "TOMANDO_MUESTRA" && hA > 0.02) {
+        ctx.fillStyle = "#38a169"; ctx.fillRect(taX + taW + 8, taY + taH - 45, 3, 20);
+      }
+
+      if (Q_in > 0.001) { ctx.fillStyle = "#3182ce"; ctx.fillRect(t1X + 16, t1Y, 8, t1H - pixH1); }
+      if (QA_in > 0.001) { ctx.fillStyle = "#38a169"; ctx.fillRect(taX + 16, taY, 8, taH - pixHA); }
+      if (QB_in > 0.001) { ctx.fillStyle = "#38a169"; ctx.fillRect(tbX + 16, tbY, 8, tbH - pixHB); }
+      if (QT1 > 0.001) { ctx.fillStyle = "#38a169"; ctx.fillRect(650, 355, 6, 55); }
+      if (QT2 > 0.001) { ctx.fillStyle = "#38a169"; ctx.fillRect(760, 355, 6, 55); }
+
+      dibujarBomba(95, 340);
+      ctx.fillStyle = "#2d3748"; ctx.font = "bold 9px Arial"; ctx.fillText("Bomba Captación", 50, 320);
+
+      dibujarValvula(t1X + t1W + 20, t1Y + t1H - 20);
+      dibujarValvula(t2X + t2W + 20, t2Y + t2H - 20);
+      dibujarValvula(taX + 20, 160);
+      dibujarValvula(tbX + 20, 160);
+
+      dibujarLaboratorioInteractivo(850, 440);
+      dibujarTanquero(xTanquero1, 440, hT1, "TANQUERO 1");
+      dibujarTanquero(xTanquero2, 440, hT2, "TANQUERO 2");
+
+      ctx.beginPath(); ctx.moveTo(40, 440); ctx.lineTo(1340, 440);
+      ctx.strokeStyle = "#cbd5e0"; ctx.lineWidth = 2; ctx.stroke();
+
+      dibujarAnalistaMovil(op3X, 440, volMuestra);
+    }
+
+    simular();
+  </script>
+</body>
+</html>
